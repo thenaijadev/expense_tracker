@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import log from 'loglevel';
 
 export const LEVELS = Object.freeze(['trace', 'debug', 'info', 'warn', 'error', 'silent']);

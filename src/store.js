@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import { createTransaction, EXPENSE_CATEGORIES, moneyToCents, validMonth } from './expenses.js';
 import { getLogger } from './logger.js';
 

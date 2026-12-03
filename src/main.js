@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import './style.css';
 import Chart from 'chart.js/auto';
 import { format, parseISO } from 'date-fns';

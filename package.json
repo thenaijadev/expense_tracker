@@ -32,5 +32,13 @@
   },
   "lint-staged": {
     "*.js": "eslint --max-warnings 0 --no-warn-ignored"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thenaijadev/expense_tracker.git"
+  },
+  "bugs": {
+    "url": "https://github.com/thenaijadev/expense_tracker/issues"
   }
 }

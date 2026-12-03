@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 export const EXPENSE_CATEGORIES = Object.freeze([
   'Food & drink', 'Transport', 'Shopping', 'Bills & utilities', 'Home',
   'Health', 'Entertainment', 'Education', 'Other',
