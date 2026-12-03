@@ -2,7 +2,7 @@ import './style.css';
 import Chart from 'chart.js/auto';
 import { format, parseISO } from 'date-fns';
 import { icon } from './icons.js';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, todayISO, currentMonth, createTransaction, updateTransaction, filterTransactions, summarizeMonth, dailySpending, serializeCSV, createDemoTransactions } from './expenses.js';
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, todayISO, currentMonth, createTransaction, updateTransaction, mergeTransactions, filterTransactions, summarizeMonth, dailySpending, serializeCSV, createDemoTransactions } from './expenses.js';
 import { loadState, saveState, parseBackup, exportBackup } from './store.js';
 import { getLogger } from './logger.js';
 
@@ -182,7 +182,7 @@ function showImport(candidate) {
   const allowMerge=candidate.currency===state.currency&&!readOnly;
   openModal('Review your backup','Choose how these records should be restored.',`<form><div class="import-summary"><strong>${candidate.transactions.length} transactions</strong><span>${esc(candidate.currency)} · ${Object.keys(candidate.budgets).length} monthly budgets</span></div><div class="import-options"><label class="radio-option"><input type="radio" name="mode" value="merge" ${allowMerge?'checked':'disabled'}><span><strong>Merge transactions</strong><small>Add new records. Existing IDs, budgets, and preferences are kept.${candidate.currency!==state.currency?' Currency must match to merge.':''}</small></span></label><label class="radio-option"><input type="radio" name="mode" value="replace" ${allowMerge?'':'checked'}><span><strong>Replace all data</strong><small>Replace ${state.transactions.length} current transactions, budgets, and currency with this backup.</small></span></label></div><p class="dialog-note">Download a backup of your current data before replacing it.</p><p class="form-error" tabindex="-1" role="alert" hidden></p><div class="modal-footer"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Restore backup ${icon('upload')}</button></div></form>`,event=>{
     event.preventDefault();const mode=new FormData(event.currentTarget).get('mode');let next=candidate;
-    if(mode==='merge'){if(!allowMerge){formError('These currencies cannot be merged.');return;}const ids=new Set(state.transactions.map(row=>row.id));next={...state,transactions:[...state.transactions,...candidate.transactions.filter(row=>!ids.has(row.id))]};}
+    if(mode==='merge'){if(!allowMerge){formError('These currencies cannot be merged.');return;}next={...state,transactions:mergeTransactions(state.transactions,candidate.transactions)};}
     if(commit(next,'Backup restored.',{recovery:readOnly&&mode==='replace'})){log.info('Restored a backup of %d transactions (%s)',candidate.transactions.length,mode);closeModal();}
   });
 }

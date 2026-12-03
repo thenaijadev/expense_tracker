@@ -80,6 +80,11 @@ export function updateTransaction(transactions, id, entry) {
   return transactions.map(item => item.id === id ? transaction : item);
 }
 
+export function mergeTransactions(current, imported) {
+  const ids = new Set(current.map(item => item.id));
+  return [...current, ...imported.filter(item => !ids.has(item.id))];
+}
+
 export function filterTransactions(transactions, { month = '', search = '', type = '', category = '', sort = 'newest' } = {}) {
   const query = search.trim().toLocaleLowerCase();
   const results = transactions.filter(item => (
