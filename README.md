@@ -4,7 +4,7 @@ A responsive personal finance app built with JavaScript, Vite, Chart.js, and dat
 REPO: https://github.com/thenaijadev/expense_tracker
 ## Run locally
 
-Requires Node.js 22.12.0 or newer and npm. From the project folder:
+Requires Node.js 22.22.1 or newer and npm. From the project folder:
 
 ```bash
 npm ci
