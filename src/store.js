@@ -1,16 +1,42 @@
 // SPDX-License-Identifier: MIT
+/**
+ * Loading, saving, backing up and validating the state of the tracker.
+ *
+ * Data that cannot be read is never overwritten: {@link module:store.loadState}
+ * reports it as read-only, and {@link module:store.saveState} refuses to replace
+ * it until the user restores a valid backup.
+ * @module store
+ */
+
+/**
+ * Everything the tracker saves.
+ * @typedef {object} State
+ * @property {2} version Version of the storage format.
+ * @property {module:expenses~Transaction[]} transactions At most 10,000 transactions with unique IDs.
+ * @property {string} currency One of {@link module:store.CURRENCIES}. It is a label; amounts are never converted.
+ * @property {Object<string, {total: number, categories: Object<string, number>}>} budgets
+ *   Limits per `YYYY-MM` month. Zero means no limit.
+ */
+
 import { createTransaction, EXPENSE_CATEGORIES, moneyToCents, validMonth } from './expenses.js';
 import { getLogger } from './logger.js';
 
 // Log counts and error names only, never descriptions, notes or amounts.
 const log = getLogger('store');
 
+/** Local storage key of the current format. */
 export const STORAGE_KEY = 'expense-tracker-state-v2';
+/** Local storage key of the first format, which is read but never written. */
 export const LEGACY_STORAGE_KEY = 'expense-tracker-expenses';
+/** Currency codes the tracker can display. */
 export const CURRENCIES = Object.freeze(['EUR', 'USD', 'GBP', 'NGN', 'CAD', 'AUD']);
 const MAX_TRANSACTIONS = 10000;
 const MAX_BACKUP_LENGTH = 10000000;
 
+/**
+ * Build the state of a new tracker.
+ * @returns {module:store~State} A state without transactions or budgets, in euros.
+ */
 export function emptyState() {
   return { version: 2, transactions: [], currency: 'EUR', budgets: {} };
 }
@@ -19,6 +45,12 @@ function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * Check a whole state and return a clean copy of it.
+ * @param {*} value The value to check, for example a parsed backup.
+ * @returns {module:store~State} A new state with only known properties.
+ * @throws {Error} If any part is invalid. Nothing is repaired silently.
+ */
 export function validateState(value) {
   if (!object(value) || value.version !== 2 || !Array.isArray(value.transactions)) {
     throw new Error('Choose a valid expense tracker backup (version 2).');
@@ -47,6 +79,12 @@ export function validateState(value) {
   return { version: 2, transactions, currency: value.currency, budgets };
 }
 
+/**
+ * Read a JSON backup.
+ * @param {string} text The content of the file, at most 10 million characters.
+ * @returns {module:store~State} The validated state.
+ * @throws {Error} If the text is too long, is not JSON, or is not a valid state.
+ */
 export function parseBackup(text) {
   if (typeof text !== 'string' || text.length > MAX_BACKUP_LENGTH) throw new Error('Choose a JSON backup smaller than 10 MB.');
   let parsed;
@@ -55,6 +93,12 @@ export function parseBackup(text) {
   return validateState(parsed);
 }
 
+/**
+ * Write a JSON backup that {@link module:store.parseBackup} can read.
+ * @param {module:store~State} state The state to export.
+ * @returns {string} Indented JSON.
+ * @throws {Error} If the state is invalid.
+ */
 export function exportBackup(state) {
   return JSON.stringify(validateState(state), null, 2) + '\n';
 }
@@ -80,6 +124,13 @@ function getStorage(storage) {
   catch { throw new Error('Browser storage is unavailable. Allow local storage to save your changes.'); }
 }
 
+/**
+ * Load the saved state. This function does not throw: if the data is unreadable
+ * it returns an empty, read-only state and leaves the storage untouched.
+ * @param {Storage} [storage] Where to read; `localStorage` by default.
+ * @returns {{state: module:store~State, warning: ?string, readOnly: boolean}}
+ *   The state, a message for the user, and whether saving must be blocked.
+ */
 export function loadState(storage) {
   try {
     const target = getStorage(storage);
@@ -108,6 +159,17 @@ export function loadState(storage) {
   }
 }
 
+/**
+ * Validate and save the state.
+ * @param {module:store~State} state The state to save.
+ * @param {Storage} [storage] Where to write; `localStorage` by default.
+ * @param {object} [options] Options.
+ * @param {boolean} [options.replaceCorrupt] Overwrite data that cannot be read.
+ *   Use it only after the user has confirmed a restore.
+ * @returns {module:store~State} The state as it was saved.
+ * @throws {Error} If the state is invalid, the existing data is unreadable, or
+ *   the browser refuses the write. `cause` holds the original error.
+ */
 export function saveState(state, storage, { replaceCorrupt = false } = {}) {
   const normalized = validateState(state);
   const target = getStorage(storage);

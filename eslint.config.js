@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import jsdoc from 'eslint-plugin-jsdoc';
 import globals from 'globals';
 
 export default defineConfig([
@@ -27,6 +28,17 @@ export default defineConfig([
       'no-console': 'error',
     },
   },
-  { files: ['src/**/*.js'], languageOptions: { globals: globals.browser } },
+  {
+    files: ['src/**/*.js'],
+    extends: [jsdoc.configs['flat/recommended-error']],
+    languageOptions: { globals: globals.browser },
+    settings: { jsdoc: { mode: 'jsdoc' } },
+    rules: {
+      // Exported functions must be documented, and the tags must match the code.
+      'jsdoc/require-jsdoc': ['error', { publicOnly: true }],
+      'jsdoc/reject-any-type': 'off',
+      'jsdoc/reject-function-type': 'off',
+    },
+  },
   { files: ['tests/**/*.js', '*.config.js'], languageOptions: { globals: globals.node } },
 ]);

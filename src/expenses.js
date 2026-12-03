@@ -1,31 +1,102 @@
 // SPDX-License-Identifier: MIT
+/**
+ * Rules for transactions: validation, filtering, totals and CSV export.
+ *
+ * Every function is pure. None reads the page or browser storage, and none
+ * changes its arguments, so all of them run in Node as well as in the browser.
+ * Totals are added in integer cents, because `0.1 + 0.2 !== 0.3` in binary
+ * floating point.
+ * @module expenses
+ */
+
+/**
+ * One expense or one item of income.
+ * @typedef {object} Transaction
+ * @property {string} id Unique identifier, at most 100 characters.
+ * @property {string} description Trimmed text, 1 to 120 characters.
+ * @property {number} amount Positive amount with at most two decimal places.
+ * @property {'expense'|'income'} type The direction. `amount` is never negative.
+ * @property {string} category One of the categories allowed for `type`.
+ * @property {string} date Calendar date, `YYYY-MM-DD`, with no time zone.
+ * @property {string} note Trimmed text, possibly empty, at most 500 characters.
+ */
+
+/**
+ * The totals of one month.
+ * @typedef {object} MonthSummary
+ * @property {number} income Sum of the income.
+ * @property {number} expenses Sum of the expenses.
+ * @property {number} balance `income - expenses`; negative after overspending.
+ * @property {number} count Number of transactions of both types.
+ * @property {Object<string, number>} byCategory Expenses per category. Unused categories are absent.
+ * @property {number} previousExpenses Sum of the expenses of the month before.
+ */
+
+/** Categories an expense may use. */
 export const EXPENSE_CATEGORIES = Object.freeze([
   'Food & drink', 'Transport', 'Shopping', 'Bills & utilities', 'Home',
   'Health', 'Entertainment', 'Education', 'Other',
 ]);
+/** Categories an item of income may use. */
 export const INCOME_CATEGORIES = Object.freeze([
   'Salary', 'Freelance', 'Gifts', 'Refunds', 'Other income',
 ]);
+/** Largest amount accepted for a transaction or a budget. */
 export const MAX_AMOUNT = 999999999.99;
 
+/**
+ * Format a date in the local time zone. `toISOString()` would give the UTC day,
+ * which is the wrong day around midnight.
+ * @param {Date} [date] The date to format; now by default.
+ * @returns {string} `YYYY-MM-DD`.
+ */
 export function todayISO(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+/**
+ * Format the month of a date in the local time zone.
+ * @param {Date} [date] The date to format; now by default.
+ * @returns {string} `YYYY-MM`.
+ */
 export function currentMonth(date = new Date()) {
   return todayISO(date).slice(0, 7);
 }
 
+/**
+ * Check that a value is a date that exists, leap years included.
+ * @param {*} value The value to check.
+ * @returns {boolean} True for a real `YYYY-MM-DD` date from the year 1000 on.
+ * @example
+ * validDate('2024-02-29'); // true
+ * validDate('2026-02-29'); // false
+ */
 export function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1000) return false;
   const date = new Date(`${value}T12:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+/**
+ * Check that a value is a month.
+ * @param {*} value The value to check.
+ * @returns {boolean} True for `YYYY-MM` from the year 1000 on.
+ */
 export function validMonth(value) {
   return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && Number(value.slice(0, 4)) >= 1000;
 }
 
+/**
+ * Convert an amount to integer cents, and refuse what cannot be converted exactly.
+ * @param {number|string} value A number, or digits with at most two decimals.
+ * @param {object} [options] Options.
+ * @param {boolean} [options.allowZero] Accept zero, which a budget uses for "no limit".
+ * @returns {number} The amount in cents.
+ * @throws {Error} If the value is not an amount, is negative, has more than two
+ *   decimals, or exceeds {@link module:expenses.MAX_AMOUNT}.
+ * @example
+ * moneyToCents('12.30'); // 1230
+ */
 export function moneyToCents(value, { allowZero = false } = {}) {
   if ((typeof value !== 'number' && typeof value !== 'string') ||
       (typeof value === 'string' && !/^\d+(\.\d{1,2})?$/.test(value.trim()))) {
@@ -53,6 +124,16 @@ function cleanText(value, name, max, optional = false) {
   return text;
 }
 
+/**
+ * Validate form or backup data and build a clean transaction from it. Unknown
+ * properties are dropped, and text is trimmed.
+ * @param {object} entry The raw values. `type` defaults to `expense`, `note` to
+ *   an empty string, and `id` to a new UUID.
+ * @returns {module:expenses~Transaction} A new transaction.
+ * @throws {Error} If a value is invalid. The message can be shown to the user.
+ * @example
+ * createTransaction({ description: 'Lunch', amount: '12.30', category: 'Food & drink', date: '2026-11-07' });
+ */
 export function createTransaction(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('Invalid transaction.');
   const amount = moneyToCents(entry.amount) / 100;
@@ -75,17 +156,43 @@ export function createTransaction(entry) {
   };
 }
 
+/**
+ * Replace one transaction and keep its ID and its position.
+ * @param {module:expenses~Transaction[]} transactions The current transactions.
+ * @param {string} id The ID of the transaction to replace.
+ * @param {object} entry The new values, as for {@link module:expenses.createTransaction}.
+ * @returns {module:expenses~Transaction[]} A new array.
+ * @throws {Error} If no transaction has this ID, or if a value is invalid.
+ */
 export function updateTransaction(transactions, id, entry) {
   if (!transactions.some(item => item.id === id)) throw new Error('This transaction no longer exists.');
   const transaction = createTransaction({ ...entry, id });
   return transactions.map(item => item.id === id ? transaction : item);
 }
 
+/**
+ * Add the transactions of a backup to the current ones. When both have the same
+ * ID the current version wins, so restoring a backup twice adds nothing.
+ * @param {module:expenses~Transaction[]} current The current transactions.
+ * @param {module:expenses~Transaction[]} imported The transactions of the backup.
+ * @returns {module:expenses~Transaction[]} A new array, current transactions first.
+ */
 export function mergeTransactions(current, imported) {
   const ids = new Set(current.map(item => item.id));
   return [...current, ...imported.filter(item => !ids.has(item.id))];
 }
 
+/**
+ * Select and sort transactions. An empty filter, or `all`, accepts everything.
+ * @param {module:expenses~Transaction[]} transactions The transactions to search.
+ * @param {object} [filters] The filters, which are combined with AND.
+ * @param {string} [filters.month] A `YYYY-MM` month.
+ * @param {string} [filters.search] Text to find in the description, note or category, ignoring case.
+ * @param {string} [filters.type] `expense` or `income`.
+ * @param {string} [filters.category] A category.
+ * @param {string} [filters.sort] `newest` (the default), `oldest`, `highest` or `lowest`.
+ * @returns {module:expenses~Transaction[]} A new, sorted array.
+ */
 export function filterTransactions(transactions, { month = '', search = '', type = '', category = '', sort = 'newest' } = {}) {
   const query = search.trim().toLocaleLowerCase();
   const results = transactions.filter(item => (
@@ -107,12 +214,27 @@ function sumAmounts(items) {
   return items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100;
 }
 
+/**
+ * Find the month before another one.
+ * @param {string} month A `YYYY-MM` month.
+ * @returns {string} The month before, `YYYY-MM`.
+ * @throws {Error} If `month` is not a valid month.
+ * @example
+ * previousMonth('2026-01'); // '2025-12'
+ */
 export function previousMonth(month) {
   if (!validMonth(month)) throw new Error('Invalid month.');
   const [year, number] = month.split('-').map(Number);
   return number === 1 ? `${String(year - 1).padStart(4, '0')}-12` : `${year}-${String(number - 1).padStart(2, '0')}`;
 }
 
+/**
+ * Add up one month.
+ * @param {module:expenses~Transaction[]} transactions Transactions of any month.
+ * @param {string} month The `YYYY-MM` month to add up.
+ * @returns {module:expenses~MonthSummary} The totals of the month.
+ * @throws {Error} If `month` is not a valid month.
+ */
 export function summarizeMonth(transactions, month) {
   if (!validMonth(month)) throw new Error('Invalid month.');
   const items = transactions.filter(item => item.date.startsWith(`${month}-`));
@@ -134,6 +256,13 @@ export function summarizeMonth(transactions, month) {
   };
 }
 
+/**
+ * Add up the expenses of each day of a month, for the line chart.
+ * @param {module:expenses~Transaction[]} transactions Transactions of any month.
+ * @param {string} month A `YYYY-MM` month.
+ * @returns {{labels: string[], values: number[]}} One label and one total per day, from day 1.
+ * @throws {Error} If `month` is not a valid month.
+ */
 export function dailySpending(transactions, month) {
   if (!validMonth(month)) throw new Error('Invalid month.');
   const [year, number] = month.split('-').map(Number);
@@ -154,6 +283,13 @@ function csvCell(value) {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
+/**
+ * Export transactions as CSV. The file starts with a byte order mark so that
+ * Excel reads it as UTF-8, and cells that look like formulas are neutralised.
+ * @param {module:expenses~Transaction[]} transactions The rows, in order.
+ * @param {string} [currency] Currency code. When given, it adds a Currency column.
+ * @returns {string} The content of the CSV file.
+ */
 export function serializeCSV(transactions, currency) {
   const rows = [['Date', 'Type', 'Description', 'Category', 'Amount', 'Note']];
   if (currency) rows[0].push('Currency');
@@ -165,6 +301,12 @@ export function serializeCSV(transactions, currency) {
   return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
+/**
+ * Build the sample data of the demo workspace.
+ * @param {string} [month] The `YYYY-MM` month to fill; the current month by default.
+ * @returns {module:expenses~Transaction[]} Transactions for that month and the month before.
+ * @throws {Error} If `month` is not a valid month.
+ */
 export function createDemoTransactions(month = currentMonth()) {
   if (!validMonth(month)) throw new Error('Invalid month.');
   const records = [
@@ -199,15 +341,38 @@ export function createDemoTransactions(month = currentMonth()) {
 }
 
 // Keep the original pure helper API available to existing callers.
+/**
+ * Append an expense.
+ * @param {module:expenses~Transaction[]} expenses The current transactions.
+ * @param {object} entry The values, as for {@link module:expenses.createTransaction}.
+ * @returns {module:expenses~Transaction[]} A new array.
+ * @throws {Error} If a value is invalid.
+ */
 export function addExpense(expenses, entry) {
   return [...expenses, createTransaction({ ...entry, type: 'expense' })];
 }
+/**
+ * Remove a transaction. An unknown ID removes nothing.
+ * @param {module:expenses~Transaction[]} expenses The current transactions.
+ * @param {string} id The ID to remove.
+ * @returns {module:expenses~Transaction[]} A new array.
+ */
 export function removeExpense(expenses, id) {
   return expenses.filter(item => item.id !== id);
 }
+/**
+ * Add up all expenses, whatever their month.
+ * @param {module:expenses~Transaction[]} expenses Transactions; income is ignored.
+ * @returns {number} The total.
+ */
 export function totalExpenses(expenses) {
   return sumAmounts(expenses.filter(item => item.type !== 'income'));
 }
+/**
+ * Add up all expenses per category, whatever their month.
+ * @param {module:expenses~Transaction[]} expenses Transactions; income is ignored.
+ * @returns {Object<string, number>} The total of each category in use.
+ */
 export function categoryTotals(expenses) {
   const totals = {};
   for (const item of expenses.filter(item => item.type !== 'income')) {

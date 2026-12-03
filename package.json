@@ -11,13 +11,16 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "prepare": "husky",
-    "test:coverage": "node --env-file=tests/test.env --test --experimental-test-coverage"
+    "test:coverage": "node --env-file=tests/test.env --test --experimental-test-coverage",
+    "docs": "jsdoc --configure jsdoc.json --pedantic"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
+    "eslint-plugin-jsdoc": "^65.6.3",
     "globals": "^17.15.0",
     "husky": "^9.1.7",
+    "jsdoc": "^4.0.5",
     "lint-staged": "^17.6.3",
     "vite": "^8.3.6"
   },

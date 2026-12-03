@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: MIT
+/**
+ * The user interface: rendering, dialogs and event handlers.
+ *
+ * Each change goes through `commit`, which saves the new state before it shows
+ * it. If saving fails, the screen keeps showing what is really stored.
+ * @module main
+ */
+
 import './style.css';
 import Chart from 'chart.js/auto';
 import { format, parseISO } from 'date-fns';
@@ -56,6 +64,7 @@ function banners() {
 function pageHeader(title, subtitle, actions = '') {
   return `<div class="page-header"><div class="page-heading"><p class="eyebrow">YOUR MONEY, AT A GLANCE</p><h1>${title}</h1><p class="page-subtitle">${subtitle}</p></div><div class="page-actions">${actions}</div></div>`;
 }
+/** Redraw the current view from the state, and rebuild its charts. */
 function render() {
   // The stack trace answers "what caused this redraw?".
   log.trace('Render %s for %s', view, month);
@@ -130,18 +139,42 @@ function renderCharts(summary) {
   const canvas=document.querySelector('#category-chart');
   if(canvas){const groups=Object.entries(summary.byCategory).filter(([,value])=>value>0).sort((a,b)=>b[1]-a[1]);charts.push(new Chart(canvas,{type:'doughnut',data:{labels:groups.map(([label])=>label),datasets:[{data:groups.map(([,value])=>value),backgroundColor:COLORS,borderColor:'#fff',borderWidth:4,borderRadius:5,hoverOffset:4}]},options:{responsive:true,maintainAspectRatio:false,cutout:'77%',animation:reduced?false:{duration:350},plugins:{legend:{display:false},tooltip:{callbacks:{label:item=>` ${item.label}: ${money(item.raw)}`},backgroundColor:'#183e2f',padding:12}}}}));}
 }
+/**
+ * Show a short message at the bottom of the page.
+ * @param {string} message Plain text; it is escaped.
+ * @param {object} [options] Options.
+ * @param {boolean} [options.error] Announce the message as an alert, and keep it longer.
+ * @param {Function} [options.action] Called when the user presses the button of the message.
+ * @param {string} [options.actionLabel] Label of that button.
+ */
 function showToast(message,{error=false,action,actionLabel='Undo'}={}) {
   clearTimeout(toastTimer);toastRoot.innerHTML=`<div class="toast ${error?'error':''}" role="${error?'alert':'status'}"><span class="toast-icon">${icon(error?'info':'check')}</span><span class="toast-message">${esc(message)}</span>${action?`<button id="toast-action">${esc(actionLabel)}</button>`:''}<button class="toast-close" aria-label="Dismiss notification">${icon('close')}</button></div>`;
   toastRoot.querySelector('.toast-close').addEventListener('click',()=>{toastRoot.innerHTML='';});
   if(action)toastRoot.querySelector('#toast-action').addEventListener('click',()=>{toastRoot.innerHTML='';action();});
   toastTimer=setTimeout(()=>{toastRoot.innerHTML='';},action?20000:error?14000:5000);
 }
+/**
+ * Save a new state, then show it. On failure the current state stays in place
+ * and the user sees why.
+ * @param {module:store~State} next The new state.
+ * @param {string} [message] Confirmation to show after a successful save.
+ * @param {object} [options] Options.
+ * @param {boolean} [options.recovery] Replace unreadable data with a confirmed backup.
+ * @returns {boolean} Whether the state was saved.
+ */
 function commit(next,message,{recovery=false}={}) {
   if(externalChanges&&!demo){log.warn('Change refused: another tab saved newer records');showToast('Another tab changed your records. Close this dialog and try again.',{error:true});return false;}
   if(readOnly&&!demo&&!recovery){log.warn('Change refused: storage is read-only until a backup is restored');showToast('Storage needs attention. Restore a valid backup from Settings first.',{error:true});return false;}
   try{if(!demo)saveState(next,undefined,{replaceCorrupt:recovery});state=next;if(recovery){warning=null;readOnly=false;}render();if(message)showToast(message);return true;}
   catch(error){showToast(`Could not save. ${error.message}`,{error:true});return false;}
 }
+/**
+ * Open a modal dialog. The title, subtitle and body are HTML, so callers must escape user data.
+ * @param {string} title Title.
+ * @param {string} subtitle Sentence under the title.
+ * @param {string} body Content.
+ * @param {Function} [onSubmit] Handler for the `submit` event of the form in the body.
+ */
 function openModal(title,subtitle,body,onSubmit) {
   if(dialogRoot.querySelector('dialog[open]'))closeModal();lastFocused=document.activeElement;
   dialogRoot.innerHTML=`<dialog class="modal" aria-labelledby="dialog-title" aria-describedby="dialog-description"><div class="modal-header"><div><h2 id="dialog-title">${title}</h2><p id="dialog-description">${subtitle}</p></div><button class="icon-button" data-close-dialog aria-label="Close dialog">${icon('close')}</button></div><div class="modal-body">${body}</div></dialog>`;
