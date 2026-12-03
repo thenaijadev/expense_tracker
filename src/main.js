@@ -4,6 +4,9 @@ import { format, parseISO } from 'date-fns';
 import { icon } from './icons.js';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, todayISO, currentMonth, createTransaction, updateTransaction, filterTransactions, summarizeMonth, dailySpending, serializeCSV, createDemoTransactions } from './expenses.js';
 import { loadState, saveState, parseBackup, exportBackup } from './store.js';
+import { getLogger } from './logger.js';
+
+const log = getLogger('app');
 
 const app = document.querySelector('#app');
 const dialogRoot = document.querySelector('#dialog-root');
@@ -53,6 +56,8 @@ function pageHeader(title, subtitle, actions = '') {
   return `<div class="page-header"><div class="page-heading"><p class="eyebrow">YOUR MONEY, AT A GLANCE</p><h1>${title}</h1><p class="page-subtitle">${subtitle}</p></div><div class="page-actions">${actions}</div></div>`;
 }
 function render() {
+  // The stack trace answers "what caused this redraw?".
+  log.trace('Render %s for %s', view, month);
   charts.forEach(chart => chart.destroy()); charts = [];
   document.querySelectorAll('[data-view]').forEach(item => { const active=item.dataset.view===view;item.classList.toggle('active',active);active?item.setAttribute('aria-current','page'):item.removeAttribute('aria-current'); });
   document.querySelector('#breadcrumb-view').textContent=view.charAt(0).toUpperCase()+view.slice(1);
@@ -86,7 +91,11 @@ function transactionTable(rows,compact=false) {
   if(!rows.length)return `<div class="empty-state"><span class="empty-icon">${icon('transactions')}</span><h3>${!compact&&(filters.search||filters.type!=='all'||filters.category!=='all')?'No matching transactions':'Nothing here just yet'}</h3><p>${compact?'Add an income or expense to start tracking this month.':'Try another month or filter, or add a new transaction.'}</p>${button('Add transaction','add','secondary','plus')}</div>`;
   return `<div class="table-wrap"><table class="transaction-table"><caption class="sr-only">${compact?'Recent':'Filtered'} transactions for ${monthLabel()}</caption><thead><tr><th scope="col">Transaction</th><th scope="col">Category</th><th scope="col">Date</th><th scope="col" class="amount-heading">Amount</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>${rows.map(row=>`<tr><td data-label="Transaction"><div class="transaction-info">${categoryIcon(row.category)}<div><span class="transaction-name">${esc(row.description)}</span><span class="transaction-note">${esc(row.note||(row.type==='income'?'Income':'Expense'))}</span></div></div></td><td data-label="Category"><span class="category-badge">${esc(row.category)}</span></td><td data-label="Date" class="date-cell">${dateLabel(row.date)}</td><td data-label="Amount" class="amount-cell ${row.type==='income'?'income':''}"><span class="sr-only">${row.type==='income'?'Income':'Expense'}: </span>${row.type==='income'?'+':'−'}${money(row.amount)}</td><td data-label="Actions"><div class="row-actions"><button class="icon-button" data-action="edit" data-id="${esc(row.id)}" aria-label="Edit ${esc(row.description)}">${icon('edit')}</button><button class="icon-button delete-button" data-action="delete" data-id="${esc(row.id)}" aria-label="Delete ${esc(row.description)}">${icon('trash')}</button></div></td></tr>`).join('')}</tbody></table></div>`;
 }
-function filtered(){return filterTransactions(state.transactions,{...filters,month});}
+function filtered(){
+  const rows=filterTransactions(state.transactions,{...filters,month});
+  log.debug('Filters kept %d of %d transactions (month %s, type %s, sort %s)',rows.length,state.transactions.length,month,filters.type,filters.sort);
+  return rows;
+}
 function transactionFooter(rows,pages) {
   const cents=rows.filter(row=>row.type==='expense').reduce((sum,row)=>sum+Math.round(row.amount*100),0);
   return `<div class="table-footer"><span>${rows.length?`${(page-1)*PAGE_SIZE+1}–${Math.min(page*PAGE_SIZE,rows.length)} of ${rows.length}`:'0 transactions'} <span class="footer-spending">· ${money(cents/100)} in expenses</span></span><div class="pagination"><button class="icon-button" data-action="previous-page" aria-label="Previous page" ${page===1?'disabled':''}>${icon('chevronLeft')}</button><span>Page ${page} of ${pages}</span><button class="icon-button" data-action="next-page" aria-label="Next page" ${page===pages?'disabled':''}>${icon('chevronRight')}</button></div></div>`;
@@ -127,8 +136,8 @@ function showToast(message,{error=false,action,actionLabel='Undo'}={}) {
   toastTimer=setTimeout(()=>{toastRoot.innerHTML='';},action?20000:error?14000:5000);
 }
 function commit(next,message,{recovery=false}={}) {
-  if(externalChanges&&!demo){showToast('Another tab changed your records. Close this dialog and try again.',{error:true});return false;}
-  if(readOnly&&!demo&&!recovery){showToast('Storage needs attention. Restore a valid backup from Settings first.',{error:true});return false;}
+  if(externalChanges&&!demo){log.warn('Change refused: another tab saved newer records');showToast('Another tab changed your records. Close this dialog and try again.',{error:true});return false;}
+  if(readOnly&&!demo&&!recovery){log.warn('Change refused: storage is read-only until a backup is restored');showToast('Storage needs attention. Restore a valid backup from Settings first.',{error:true});return false;}
   try{if(!demo)saveState(next,undefined,{replaceCorrupt:recovery});state=next;if(recovery){warning=null;readOnly=false;}render();if(message)showToast(message);return true;}
   catch(error){showToast(`Could not save. ${error.message}`,{error:true});return false;}
 }
@@ -174,10 +183,10 @@ function showImport(candidate) {
   openModal('Review your backup','Choose how these records should be restored.',`<form><div class="import-summary"><strong>${candidate.transactions.length} transactions</strong><span>${esc(candidate.currency)} · ${Object.keys(candidate.budgets).length} monthly budgets</span></div><div class="import-options"><label class="radio-option"><input type="radio" name="mode" value="merge" ${allowMerge?'checked':'disabled'}><span><strong>Merge transactions</strong><small>Add new records. Existing IDs, budgets, and preferences are kept.${candidate.currency!==state.currency?' Currency must match to merge.':''}</small></span></label><label class="radio-option"><input type="radio" name="mode" value="replace" ${allowMerge?'':'checked'}><span><strong>Replace all data</strong><small>Replace ${state.transactions.length} current transactions, budgets, and currency with this backup.</small></span></label></div><p class="dialog-note">Download a backup of your current data before replacing it.</p><p class="form-error" tabindex="-1" role="alert" hidden></p><div class="modal-footer"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Restore backup ${icon('upload')}</button></div></form>`,event=>{
     event.preventDefault();const mode=new FormData(event.currentTarget).get('mode');let next=candidate;
     if(mode==='merge'){if(!allowMerge){formError('These currencies cannot be merged.');return;}const ids=new Set(state.transactions.map(row=>row.id));next={...state,transactions:[...state.transactions,...candidate.transactions.filter(row=>!ids.has(row.id))]};}
-    if(commit(next,'Backup restored.',{recovery:readOnly&&mode==='replace'}))closeModal();
+    if(commit(next,'Backup restored.',{recovery:readOnly&&mode==='replace'})){log.info('Restored a backup of %d transactions (%s)',candidate.transactions.length,mode);closeModal();}
   });
 }
-function startDemo(){if(demo)return;realState=state;demo=true;state={version:2,currency:state.currency,transactions:createDemoTransactions(month),budgets:{[month]:{total:2200,categories:{'Food & drink':400,Transport:180,Shopping:250,'Bills & utilities':300,Home:900,Entertainment:160}}}};view='overview';page=1;render();showToast('Sample workspace opened. Your own data is safe.');}
+function startDemo(){if(demo)return;log.info('Sample workspace opened; changes are not saved');realState=state;demo=true;state={version:2,currency:state.currency,transactions:createDemoTransactions(month),budgets:{[month]:{total:2200,categories:{'Food & drink':400,Transport:180,Shopping:250,'Bills & utilities':300,Home:900,Entertainment:160}}}};view='overview';page=1;render();showToast('Sample workspace opened. Your own data is safe.');}
 function exitDemo(){if(!demo)return;state=realState;demo=false;realState=null;filters={search:'',type:'all',category:'all',sort:'newest'};page=1;render();showToast('Back to your own workspace.');}
 function closeMenu(){app.querySelector('.app-shell').classList.remove('menu-open');app.querySelector('[data-action=menu]').setAttribute('aria-expanded','false');}
 
@@ -198,7 +207,7 @@ app.addEventListener('change',async event=>{
   if(target.id==='selected-month'){if(/^\d{4}-(0[1-9]|1[0-2])$/.test(target.value)&&target.validity.valid){month=target.value;page=1;render();}else target.value=month;}
   for(const key of ['type','category','sort'])if(target.id===`${key}-filter`){filters[key]=target.value;page=1;render();}
   if(target.id==='currency-select'){const currency=target.value;if(currency===state.currency)return;target.value=state.currency;openModal('Change display currency?','Existing amounts will stay exactly the same.',`<form><p class="confirm-body">All records will be labelled <strong>${esc(currency)}</strong> instead of <strong>${state.currency}</strong>. This does not perform an exchange-rate conversion.</p><div class="modal-footer"><button class="button button-secondary" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Use ${esc(currency)}</button></div></form>`,event=>{event.preventDefault();if(commit({...state,currency},'Display currency updated.'))closeModal();});}
-  if(target.id==='backup-input'){const file=target.files[0];target.value='';if(!file)return;if(file.size>5*1024*1024){showToast('Choose a JSON backup smaller than 5 MB.',{error:true});return;}try{showImport(parseBackup(await file.text()));}catch(error){showToast(`Backup not imported. ${error.message}`,{error:true});}}
+  if(target.id==='backup-input'){const file=target.files[0];target.value='';if(!file)return;if(file.size>5*1024*1024){showToast('Choose a JSON backup smaller than 5 MB.',{error:true});return;}try{showImport(parseBackup(await file.text()));}catch(error){log.warn('Backup of %d bytes rejected:',file.size,error.message);showToast(`Backup not imported. ${error.message}`,{error:true});}}
 });
 window.addEventListener('storage',event=>{if(event.key&&!event.key.startsWith('expense-tracker')&&!event.key.startsWith('penny'))return;const loaded=loadState();if(demo){realState=loaded.state;warning=loaded.warning;readOnly=loaded.readOnly;return;}if(dialogRoot.querySelector('dialog[open]')){externalChanges=true;showToast('Records changed in another tab. Close this dialog to load the latest data.',{error:true});return;}state=loaded.state;warning=loaded.warning;readOnly=loaded.readOnly;render();showToast('Updated with changes from another tab.');});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenu();});

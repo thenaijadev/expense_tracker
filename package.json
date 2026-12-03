@@ -7,10 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test",
+    "test": "node --env-file=tests/test.env --test",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
-    "prepare": "husky"
+    "prepare": "husky",
+    "test:coverage": "node --env-file=tests/test.env --test --experimental-test-coverage"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -22,7 +23,8 @@
   },
   "dependencies": {
     "chart.js": "^4.6.1",
-    "date-fns": "^4.4.0"
+    "date-fns": "^4.4.0",
+    "loglevel": "^1.9.2"
   },
   "description": "A JavaScript expense tracking application",
   "engines": {

@@ -1,4 +1,8 @@
 import { createTransaction, EXPENSE_CATEGORIES, moneyToCents, validMonth } from './expenses.js';
+import { getLogger } from './logger.js';
+
+// Log counts and error names only, never descriptions, notes or amounts.
+const log = getLogger('store');
 
 export const STORAGE_KEY = 'expense-tracker-state-v2';
 export const LEGACY_STORAGE_KEY = 'expense-tracker-expenses';
@@ -81,15 +85,20 @@ export function loadState(storage) {
     if (!target) throw new Error('Browser storage is unavailable.');
     const current = target.getItem(STORAGE_KEY);
     if (current !== null) {
-      return { state: parseBackup(current), warning: null, readOnly: false };
+      const state = parseBackup(current);
+      log.info('Loaded %d transactions and %d monthly budgets', state.transactions.length, Object.keys(state.budgets).length);
+      return { state, warning: null, readOnly: false };
     }
     const legacy = target.getItem(LEGACY_STORAGE_KEY);
     if (legacy !== null) {
       const state = readLegacy(legacy);
+      log.warn('Using %d transactions in the old storage format; the next save writes version 2', state.transactions.length);
       return { state, warning: state.transactions.length ? 'Your existing expenses have been preserved in the updated tracker.' : null, readOnly: false };
     }
+    log.debug('No saved data under %s or %s; starting empty', STORAGE_KEY, LEGACY_STORAGE_KEY);
     return { state: emptyState(), warning: null, readOnly: false };
   } catch (error) {
+    log.error('Saved data could not be loaded; the tracker is now read-only:', error.message);
     return {
       state: emptyState(),
       warning: `Your saved data could not be loaded. It has not been overwritten. ${error.message} Restore a valid backup in Settings to recover.`,
@@ -111,13 +120,16 @@ export function saveState(state, storage, { replaceCorrupt = false } = {}) {
         if (legacy !== null) readLegacy(legacy);
       }
     }
-  } catch {
-    throw new Error('Existing saved data cannot be read. Restore a valid backup in Settings before making changes.');
+  } catch (error) {
+    log.error('Save refused, because it would overwrite unreadable data:', error.message);
+    throw new Error('Existing saved data cannot be read. Restore a valid backup in Settings before making changes.', { cause: error });
   }
   try {
     target.setItem(STORAGE_KEY, JSON.stringify(normalized));
-  } catch {
-    throw new Error('Changes could not be saved. Browser storage may be full or disabled. Export a backup and free some space.');
+  } catch (error) {
+    log.error('Browser storage rejected the write of %d transactions:', normalized.transactions.length, error.name);
+    throw new Error('Changes could not be saved. Browser storage may be full or disabled. Export a backup and free some space.', { cause: error });
   }
+  log.info('Saved %d transactions', normalized.transactions.length);
   return normalized;
 }
