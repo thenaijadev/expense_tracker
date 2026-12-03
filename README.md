@@ -1,44 +1,53 @@
-# Expense Tracker
+# Penny, an expense tracker
 
-A responsive personal finance app built with JavaScript, Vite, Chart.js, and date-fns.
-REPO: https://github.com/thenaijadev/expense_tracker
-## Run locally
+Track your income, expenses and monthly budgets in the browser. Your records stay on your device: there is no account and no server.
 
-Requires Node.js 22.22.1 or newer and npm. From the project folder:
+Built with JavaScript, [Vite](https://vite.dev/), [Chart.js](https://www.chartjs.org/), [date-fns](https://date-fns.org/) and [loglevel](https://github.com/pimterry/loglevel).
+
+## Install
+
+You need [Node.js](https://nodejs.org/) 22.22.1 or newer.
 
 ```bash
+git clone https://github.com/thenaijadev/expense_tracker.git
+cd expense_tracker
 npm ci
+```
+
+## Use
+
+```bash
 npm run dev
 ```
 
-Open the local URL printed by Vite.
+Open the address that Vite prints. If you are new to Penny, follow the tutorial: [Track your first month](docs/tutorials/tutorial.md).
 
-```bash
-npm test          # Domain and storage regression tests
-npm run build    # Production bundle in dist/
-npm run preview  # Serve the production build locally
-```
+Your data is in the local storage of one browser, at one address. Download a backup from **Settings** before you clear the browser data or change device.
 
-The committed lockfile keeps dependency installation reproducible. Vite's build configuration is in `vite.config.js`; package metadata and scripts are in `package.json`.
+## Develop
 
-## Features
+| Command | What it does |
+|---|---|
+| `npm test` | Run the unit tests |
+| `npm run test:coverage` | Run them and measure coverage |
+| `npm run lint` | Run the static analysis (ESLint) |
+| `npm run docs` | Generate the reference documentation in `docs/api/` |
+| `npm run build` | Build the production version in `dist/` |
 
-- Expense and income entries with categories, dates, and notes; edit, delete, and undo.
-- Monthly income, spending, balance, category breakdowns, and daily spending charts.
-- Monthly and category budgets with progress indicators.
-- Search, filter, and sort transactions; export the current results as CSV.
-- JSON backup and restore for transactions, currency, and budgets.
-- Optional sample-data mode that does not replace saved personal data.
-- Responsive desktop and mobile layouts with labelled forms and keyboard navigation.
+`npm ci` also installs a pre-commit hook, which runs ESLint on the staged files and refuses the commit if it finds an error.
 
-## Data and privacy
+To see more logs, add `?log=debug` to the address of the page, or run `LOG_LEVEL=debug npm test`. The levels are `trace`, `debug`, `info`, `warn`, `error` and `silent`.
 
-Data stays in this browser's local storage. There is no account, server database, bank connection, or cross-device sync. Use JSON backups before clearing browser data or changing devices. A different browser, hostname, or port has separate storage.
+To debug in VS Code, open a file of `tests/`, set a breakpoint, and start **Debug the open test file**.
 
-Existing entries under `expense-tracker-expenses` are loaded automatically; their original storage is retained. Updates use `expense-tracker-state-v2`. Invalid saved data triggers a visible warning and blocks ordinary writes instead of silently erasing it. A confirmed valid backup restore can replace unreadable data.
+## Contribute
 
-All transactions use one selected currency (EUR, USD, GBP, NGN, CAD, or AUD). Changing currency changes its display label; it does not convert amounts. Amounts accept up to two decimal places and totals are calculated in integer cents. Backups are validated before saving; limits are 10,000 transactions and a 10 MB JSON file.
+Report a bug or suggest a change in the [issues](https://github.com/thenaijadev/expense_tracker/issues). To change the code, open a pull request with a test for the new behaviour; `npm run lint` and `npm test` must pass. Changes between versions are in the [changelog](CHANGELOG.md).
 
-## Verification
+## Contact
 
-`npm test` checks amount/date validation, exact totals, monthly boundaries, filters, editing, CSV escaping, migration, storage failures, and backup validation. It does not replace browser checks of layout and interaction.
+Maintained by Chukwuemeka Okwor. Ask questions in the [issues](https://github.com/thenaijadev/expense_tracker/issues).
+
+## License
+
+[MIT](LICENSE) © 2026 Chukwuemeka Okwor
