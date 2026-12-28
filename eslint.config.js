@@ -4,7 +4,7 @@ import jsdoc from 'eslint-plugin-jsdoc';
 import globals from 'globals';
 
 export default defineConfig([
-  globalIgnores(['dist/', 'docs/api/', 'coverage/']),
+  globalIgnores(['dist/', 'docs/api/', 'coverage/', 'reports/']),
   {
     files: ['**/*.js'],
     extends: [js.configs.recommended],
@@ -40,5 +40,15 @@ export default defineConfig([
       'jsdoc/reject-function-type': 'off',
     },
   },
-  { files: ['tests/**/*.js', '*.config.js'], languageOptions: { globals: globals.node } },
+  {
+    files: ['server/**/*.js'],
+    extends: [jsdoc.configs['flat/recommended-error']],
+    settings: { jsdoc: { mode: 'jsdoc' } },
+    rules: {
+      'jsdoc/require-jsdoc': ['error', { publicOnly: true }],
+      'jsdoc/reject-any-type': 'off',
+      'jsdoc/reject-function-type': 'off',
+    },
+  },
+  { files: ['server/**/*.js', 'scripts/**/*.js', 'tests/**/*.js', '*.config.js'], languageOptions: { globals: globals.node } },
 ]);

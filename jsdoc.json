@@ -1,5 +1,5 @@
 {
-  "source": { "include": ["src"], "includePattern": "\\.js$" },
+  "source": { "include": ["src", "server"], "includePattern": "\\.js$" },
   "plugins": ["plugins/markdown"],
   "opts": { "destination": "docs/api", "readme": "README.md", "recurse": true, "private": true },
   "templates": { "default": { "includeDate": false } }
