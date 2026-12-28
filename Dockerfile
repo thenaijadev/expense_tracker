@@ -3,17 +3,23 @@ FROM node:24-alpine AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
 
-FROM base AS build
+# Both images start from this one download: two at once made npm lose connections.
+FROM base AS dependencies
 # --ignore-scripts: the Git hooks that `prepare` installs are useless in an image.
 RUN npm ci --ignore-scripts
+
+FROM dependencies AS build
 COPY index.html vite.config.js ./
 COPY public ./public
 COPY src ./src
 RUN npm run build
 
+FROM dependencies AS production-dependencies
+RUN npm prune --omit=dev --ignore-scripts
+
 FROM base AS api
 ENV NODE_ENV=production
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY src ./src
 COPY server ./server
 USER node
