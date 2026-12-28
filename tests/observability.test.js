@@ -27,6 +27,31 @@ function capture(t) {
 
 const put = body => ({ method: 'PUT', headers: { 'content-type': 'application/json' }, body });
 
+test('requests, durations and copies are counted by label', async t => {
+  capture(t);
+  const call = await start(t);
+  await call('/api/workspace', put(JSON.stringify(emptyState())));
+  await call('/api/workspace', put('{broken'));
+  await call('/api/workspace');
+  await call('/anything/user@example.com');
+  await call('/constructor');
+  const answer = await call('/metrics');
+  assert.match(answer.headers.get('content-type'), /^text\/plain/);
+  const text = await answer.text();
+  for (const line of [
+    'http_requests_total{method="PUT",route="/api/workspace",status="201"} 1',
+    'http_requests_total{method="PUT",route="/api/workspace",status="400"} 1',
+    'http_requests_total{method="GET",route="/api/workspace",status="500"} 1',
+    'http_requests_total{method="GET",route="unknown",status="404"} 2',
+    'http_request_duration_seconds_count{method="PUT",route="/api/workspace"} 2',
+    'penny_copies_total{operation="save",result="success"} 1',
+    'penny_copies_total{operation="save",result="refused"} 1',
+    'penny_copies_total{operation="save",result="failed"} 0',
+    'penny_copies_total{operation="restore",result="failed"} 1',
+  ]) assert.ok(text.includes(`${line}\n`), line);
+  assert.doesNotMatch(text, /example\.com/);
+});
+
 test('every line is JSON, and the lines of a request share its trace ID', async t => {
   const lines = capture(t);
   const call = await start(t);

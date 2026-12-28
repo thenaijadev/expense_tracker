@@ -7,6 +7,7 @@
  * | `GET /api/health` | 200 if the database answers, 503 otherwise |
  * | `GET /api/workspace` | 200 with the latest copy, or 404 |
  * | `PUT /api/workspace` | 201 after storing a new copy, or 400 if it is invalid |
+ * | `GET /metrics` | 200 with the metrics, in the Prometheus text format |
  *
  * Each request gets a trace ID when it arrives. It is in every log line of the
  * request, and in the `X-Trace-Id` header of the answer.
@@ -18,6 +19,7 @@
 import { createServer } from 'node:http';
 import { parseBackup } from '../src/store.js';
 import { getLogger } from '../src/logger.js';
+import { createMetrics } from './metrics.js';
 import { newTraceId, withTraceId } from './logs.js';
 
 const log = getLogger('api');
@@ -95,9 +97,10 @@ function levelFor(status, path) {
   return path === '/api/health' ? 'debug' : 'info';
 }
 
-async function handle(copies, request, response, path) {
+async function handle(copies, metrics, request, response, path) {
   const start = performance.now();
   const { method } = request;
+  // One name for all unknown addresses: each label value is a new time series.
   const route = Object.hasOwn(ROUTES, path) ? path : 'unknown';
   log[levelFor(200, path)]('Received %s %s', method, path);
   let status, body;
@@ -114,6 +117,7 @@ async function handle(copies, request, response, path) {
     }
   }
   const seconds = (performance.now() - start) / 1000;
+  metrics.record({ method, route, status, seconds });
   log[levelFor(status, path)]('Answered %s %s with %d', method, path, status, { method, route, status, duration_ms: Math.round(seconds * 1000) });
   send(response, status, body);
 }
@@ -124,10 +128,16 @@ async function handle(copies, request, response, path) {
  * @returns {object} A Node.js `http.Server`.
  */
 export function createApp(copies) {
+  const metrics = createMetrics();
   return createServer(async (request, response) => {
     const path = request.url.split('?')[0];
+    if (path === '/metrics') {
+      response.writeHead(200, { 'content-type': metrics.contentType });
+      response.end(await metrics.text());
+      return;
+    }
     const traceId = newTraceId();
     response.setHeader('x-trace-id', traceId);
-    await withTraceId(traceId, () => handle(copies, request, response, path));
+    await withTraceId(traceId, () => handle(copies, metrics, request, response, path));
   });
 }
