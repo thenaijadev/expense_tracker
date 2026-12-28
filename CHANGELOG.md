@@ -2,6 +2,22 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.3.0 - 2026-12-28
+
+### Added
+
+- Metrics of the API for Prometheus, at `/metrics`: requests, durations, and copies saved or restored.
+- Prometheus and Grafana in the Compose file, with a ready-made dashboard.
+
+### Changed
+
+- The API writes its logs in JSON, and all the lines of a request share a `trace_id`.
+- `.env` needs a new value, `GRAFANA_PASSWORD`.
+
+### Fixed
+
+- Building the images downloads the packages once instead of twice at the same time, which could fail with `ECONNRESET`.
+
 ## 1.2.0 - 2026-12-28
 
 ### Added

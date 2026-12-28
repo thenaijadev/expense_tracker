@@ -15,7 +15,7 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose.
    cd expense_tracker
    ```
 
-2. Create the configuration, then open `.env` and choose a password for the database:
+2. Create the configuration, then open `.env` and choose the two passwords:
 
    ```bash
    cp .env.example .env
@@ -29,15 +29,51 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose.
 
 4. Open <http://localhost:8088>. To save a copy of your records on the server, go to **Settings**, then **Save a copy**.
 
-If port 8088 is taken, set `WEB_PORT` in `.env`. `docker compose down` stops Penny and keeps the copies; `docker compose down --volumes` also deletes them.
+If port 8088, 9090 or 3001 is taken, set `WEB_PORT`, `PROMETHEUS_PORT` or `GRAFANA_PORT` in `.env`. `docker compose down` stops Penny and keeps the copies; `docker compose down --volumes` also deletes them.
 
 | Container | Role |
 |---|---|
 | `web` | nginx: serves the page and forwards `/api` to `api` |
 | `api` | Node.js: checks the copies and stores them |
 | `db` | PostgreSQL: keeps the last 20 copies in a volume |
+| `prometheus` | Reads the metrics of `api` every 5 seconds |
+| `grafana` | Shows them on a dashboard |
 
-The API has no authentication, so Compose publishes the page on your computer only.
+The API has no authentication, so Compose publishes everything on your computer only.
+
+If you update from version 1.2.0, add `GRAFANA_PASSWORD` to your `.env`.
+
+## Monitor
+
+Open the dashboard at <http://localhost:3001>. It shows whether the API runs, the request rate, the errors, the latency, and the copies saved and restored. Looking at it needs no password; the user `admin` has the `GRAFANA_PASSWORD` of your `.env`.
+
+To see the metrics themselves:
+
+```bash
+curl http://localhost:8088/metrics
+```
+
+| Metric | Labels |
+|---|---|
+| `http_requests_total` | `method`, `route`, `status` |
+| `http_request_duration_seconds` (histogram) | `method`, `route` |
+| `penny_copies_total` | `operation` (`save` or `restore`), `result` (`success`, `refused` or `failed`) |
+
+The API writes one JSON object per line. With [jq](https://jqlang.org/):
+
+```bash
+docker logs penny-api-1 | jq '.'
+```
+
+All the lines of a request have the same `trace_id`, which is also in the `X-Trace-Id` header of the answer. To follow one request:
+
+```bash
+docker logs penny-api-1 | jq 'select(.trace_id == "<the ID>")'
+```
+
+Logs and metrics never contain descriptions, notes or amounts.
+
+The dashboard is [monitoring/grafana-dashboard.json](https://github.com/thenaijadev/expense_tracker/blob/main/monitoring/grafana-dashboard.json). To change it, sign in as `admin`, edit it, export it as JSON, and replace this file.
 
 ## Install without Docker
 
@@ -82,11 +118,11 @@ GitHub Actions runs three [workflows](https://github.com/thenaijadev/expense_tra
 
 | Workflow | When | What it does |
 |---|---|---|
-| CI | Every push | Builds and tests on Node.js 22, 24 and 26, runs ESLint, looks for secrets with Gitleaks, and starts the containers |
+| CI | Every push | Builds and tests on Node.js 22, 24 and 26, runs ESLint, looks for secrets with Gitleaks, starts the containers, and checks the logs and the monitoring |
 | Release | A `v*` tag | Runs CI, then publishes a release with the build, the reports and a changelog made from the Git history |
 | Documentation | A push to `main` | Publishes the [reference documentation](https://thenaijadev.github.io/expense_tracker/) |
 
-To release a version, update `package.json` and `CHANGELOG.md`, then push a tag such as `v1.2.0`.
+To release a version, update `package.json` and `CHANGELOG.md`, then push a tag such as `v1.3.0`.
 
 ## Contribute
 
