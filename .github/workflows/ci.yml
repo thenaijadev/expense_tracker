@@ -82,5 +82,15 @@ jobs:
           copy='{"version":2,"transactions":[],"currency":"NGN","budgets":{}}'
           curl --fail-with-body -sS -X PUT -H 'content-type: application/json' -d "$copy" http://127.0.0.1:8088/api/workspace
           curl --fail-with-body -sS http://127.0.0.1:8088/api/workspace | grep '"currency":"NGN"'
+      - name: Check that every log line of the API is JSON with a trace ID
+        run: >
+          docker logs penny-api-1 2>&1 |
+          jq --slurp --exit-status 'length > 3 and all(.[]; .timestamp and .level and .message and .trace_id)'
+      - name: Check that Grafana reaches Prometheus and Prometheus reaches the API
+        run: >
+          curl --fail-with-body -sS --retry 10 --retry-delay 2 --retry-all-errors --get
+          --data-urlencode 'query=up{job="penny"} == 1'
+          http://127.0.0.1:3001/api/datasources/proxy/uid/prometheus/api/v1/query
+          | jq --exit-status '.data.result | length == 1'
       - if: failure()
         run: docker compose logs
