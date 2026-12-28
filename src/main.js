@@ -13,6 +13,7 @@ import { format, parseISO } from 'date-fns';
 import { icon } from './icons.js';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, todayISO, currentMonth, createTransaction, updateTransaction, mergeTransactions, filterTransactions, summarizeMonth, dailySpending, serializeCSV, createDemoTransactions } from './expenses.js';
 import { loadState, saveState, parseBackup, exportBackup } from './store.js';
+import { serverAvailable, saveCopy, latestCopy } from './server-copy.js';
 import { getLogger } from './logger.js';
 
 const log = getLogger('app');
@@ -32,6 +33,7 @@ let filters = { search: '', type: 'all', category: 'all', sort: 'newest' };
 let page = 1;
 let charts = [];
 let externalChanges = false;
+let hasServer = false;
 let toastTimer;
 let lastFocused;
 const PAGE_SIZE = 8;
@@ -127,7 +129,8 @@ function renderSettings() {
   <section class="settings-card"><span class="settings-icon">${icon('wallet')}</span><h2>Display currency</h2><p>Choose the currency you use for your records.</p><label class="field-label" for="currency-select">Currency</label><select id="currency-select" ${readOnly&&!demo?'disabled':''}>${Object.entries(CURRENCIES).map(([code,name])=>`<option value="${code}" ${state.currency===code?'selected':''}>${code} — ${name}</option>`).join('')}</select><p class="field-help">Changing currency relabels existing amounts. It does not convert exchange rates. Track one currency at a time.</p></section>
   <section class="settings-card"><span class="settings-icon">${icon('download')}</span><h2>Keep a copy</h2><p>Download a complete backup of your transactions, budgets, and preferences.</p>${button('Download backup','backup','secondary','download',readOnly&&!demo?'disabled':'')}<p class="field-help">JSON format · ${state.transactions.length} transactions. Save a backup regularly, especially before clearing browser data.</p></section>
   <section class="settings-card"><span class="settings-icon">${icon('upload')}</span><h2>Bring your records back</h2><p>Restore a Penny JSON backup. Review it before merging or replacing records.</p><input type="file" id="backup-input" accept=".json,application/json" class="sr-only">${button('Choose a backup','choose-import','secondary','upload',demo?'disabled':'')}<p class="field-help">${demo?'Exit demo mode to import your own data.':'Only valid backups are accepted. Nothing changes until you confirm.'}</p></section>
-  <section class="settings-card"><span class="settings-icon">${icon('shield')}</span><h2>Private by design</h2><p>Your records are stored locally in this browser. There is no account, bank connection, or cloud sync.</p><div class="storage-note">${icon('check')}<span>Transactions: ${state.transactions.length}<br>Storage: ${demo?'Temporary sample workspace':readOnly?'Needs attention':'This browser and device'}</span></div><p class="field-help">Another browser, device, or website address has its own storage. Clearing site data removes local records.</p></section></div>
+  <section class="settings-card"><span class="settings-icon">${icon('shield')}</span><h2>Private by design</h2><p>Your records are stored locally in this browser. There is no account, bank connection, or cloud sync.${hasServer?' A copy goes to your own server only when you save one.':''}</p><div class="storage-note">${icon('check')}<span>Transactions: ${state.transactions.length}<br>Storage: ${demo?'Temporary sample workspace':readOnly?'Needs attention':'This browser and device'}</span></div><p class="field-help">Another browser, device, or website address has its own storage. Clearing site data removes local records.</p></section>
+  ${hasServer?`<section class="settings-card"><span class="settings-icon">${icon('home')}</span><h2>Your own server</h2><p>Keep a copy on the server that runs this page, and bring it back in another browser.</p><div class="page-actions">${button('Save a copy','save-copy','secondary','upload',demo||readOnly?'disabled':'')}${button('Restore the copy','restore-copy','secondary','download',demo?'disabled':'')}</div><p class="field-help">${demo?'Exit demo mode to use your server.':'The server keeps your last 20 copies. You review a copy before it is restored.'}</p></section>`:''}</div>
   <div class="demo-settings"><div><h2>Take a look around</h2><p>Try the features with a sample month. Your saved records stay separate.</p></div>${button(demo?'Exit sample workspace':'Explore sample data',demo?'exit-demo':'demo','secondary','sparkle')}</div>`;
 }
 function renderCharts(summary) {
@@ -220,6 +223,17 @@ function showImport(candidate) {
     if(commit(next,'Backup restored.',{recovery:readOnly&&mode==='replace'})){log.info('Restored a backup of %d transactions (%s)',candidate.transactions.length,mode);closeModal();}
   });
 }
+/**
+ * Run a request to the user's server from a button, and show why it failed.
+ * @param {HTMLButtonElement} target The button, disabled while the request runs.
+ * @param {Function} action The request.
+ */
+async function withServer(target,action) {
+  target.disabled=true;
+  try{await action();}
+  catch(error){log.warn('Server copy failed:',error.message);showToast(error.message,{error:true});}
+  finally{target.disabled=false;}
+}
 function startDemo(){if(demo)return;log.info('Sample workspace opened; changes are not saved');realState=state;demo=true;state={version:2,currency:state.currency,transactions:createDemoTransactions(month),budgets:{[month]:{total:2200,categories:{'Food & drink':400,Transport:180,Shopping:250,'Bills & utilities':300,Home:900,Entertainment:160}}}};view='overview';page=1;render();showToast('Sample workspace opened. Your own data is safe.');}
 function exitDemo(){if(!demo)return;state=realState;demo=false;realState=null;filters={search:'',type:'all',category:'all',sort:'newest'};page=1;render();showToast('Back to your own workspace.');}
 function closeMenu(){app.querySelector('.app-shell').classList.remove('menu-open');app.querySelector('[data-action=menu]').setAttribute('aria-expanded','false');}
@@ -234,6 +248,8 @@ app.addEventListener('click',event=>{
   if(action==='csv'){download(`penny-transactions-${month}.csv`,serializeCSV(filtered(),state.currency),'text/csv;charset=utf-8');showToast('Filtered transactions exported.');}
   if(action==='backup'){if(readOnly&&!demo){showToast('Restore valid data before exporting a new backup.',{error:true});return;}download(`penny-backup-${todayISO()}${demo?'-sample':''}.json`,exportBackup(state),'application/json');showToast('Backup downloaded.');}
   if(action==='choose-import')document.querySelector('#backup-input')?.click();if(action==='demo')startDemo();if(action==='exit-demo')exitDemo();if(action==='open-settings'){view='settings';render();}
+  if(action==='save-copy')withServer(target,async()=>{await saveCopy(state);showToast('Copy saved on your server.');});
+  if(action==='restore-copy')withServer(target,async()=>{const copy=await latestCopy();if(!demo)showImport(copy);});
 });
 app.addEventListener('input',event=>{if(event.target.id==='search-filter'){filters.search=event.target.value;page=1;const rows=filtered(),pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE));document.querySelector('#transactions-results').innerHTML=transactionTable(rows.slice(0,PAGE_SIZE))+transactionFooter(rows,pages);document.querySelector('.transaction-count').textContent=rows.length;document.querySelector('[data-action=csv]').disabled=rows.length===0;}});
 app.addEventListener('change',async event=>{
@@ -247,3 +263,5 @@ window.addEventListener('storage',event=>{if(event.key&&!event.key.startsWith('e
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenu();});
 app.querySelector('.brand').addEventListener('click',event=>{event.preventDefault();view='overview';closeMenu();render();});
 render();
+// A static site has no server, so the option appears only once one has answered.
+serverAvailable().then(available=>{hasServer=available;if(available&&view==='settings'&&!dialogRoot.querySelector('dialog[open]'))render();});
