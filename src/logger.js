@@ -31,14 +31,28 @@ function requestedLevel() {
   return globalThis.process?.env.LOG_LEVEL;
 }
 
+let output = null;
+
 // Put the level and module in front of the format string, so that the console
 // still fills in %s and %d. Disabled levels stay no-ops and format nothing.
 const originalFactory = log.methodFactory;
 log.methodFactory = (method, level, name) => {
   const write = originalFactory(method, level, name);
-  return (message, ...values) => write(`${method.toUpperCase()} [${String(name)}] ${message}`, ...values);
+  return (message, ...values) => {
+    if (output) output({ level: method, logger: String(name), message, values });
+    else write(`${method.toUpperCase()} [${String(name)}] ${message}`, ...values);
+  };
 };
 log.setLevel(resolveLevel({ requested: requestedLevel(), development: import.meta.env?.DEV }), false);
+
+/**
+ * Send the records of every logger somewhere else than the console.
+ * @param {?function({level: string, logger: string, message: string, values: Array}): void} write
+ *   Called for each record of an enabled level. Null restores the console.
+ */
+export function sendRecordsTo(write) {
+  output = write;
+}
 
 /**
  * Get the logger of a module. Pass values as arguments instead of building the
