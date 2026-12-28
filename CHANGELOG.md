@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.2.0 - 2026-12-28
+
+### Added
+
+- Optional copy of the workspace on your own server, from **Settings**. The server keeps the last 20 copies.
+- Docker images and a Compose file that starts the page, the API and the database.
+- Automatic tests, static analysis, secret scan, releases and documentation with GitHub Actions.
+
+### Security
+
+- Vite is updated to fix a critical vulnerability of its development server ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)).
+
 ## 1.1.0 - 2026-12-03
 
 ### Added
