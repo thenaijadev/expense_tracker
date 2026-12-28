@@ -1,0 +1,51 @@
+name: penny
+
+services:
+  web:
+    build: { context: ., target: web }
+    # Only this computer can open the page: the API has no authentication.
+    ports: ["127.0.0.1:${WEB_PORT:-8088}:8080"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: { context: ., target: api }
+    environment:
+      PGHOST: db
+      PGUSER: penny
+      PGPASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env and choose a password}
+      PGDATABASE: penny
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: penny
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env and choose a password}
+      POSTGRES_DB: penny
+    # Since version 18 the image keeps its data in a subfolder of this one.
+    volumes: ["db-data:/var/lib/postgresql"]
+    healthcheck:
+      # Over TCP: during its first start the database only listens on a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "penny"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  db-data:
